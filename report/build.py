@@ -6,8 +6,8 @@ import json
 import numpy as np
 import pandas as pd
 import typst
-from moe.design import SCENARIOS, partition, pct, trace, windows
-from moe.network import traffic, topology, replay
+from moe.design import SCENARIOS
+from report.primary_pages import layer_effects, select_case
 
 D = Path(__file__).resolve().parent
 R = D.parent / "results"
@@ -54,9 +54,9 @@ def save(fig, name):
     svg.write_text("\n".join(line.rstrip() for line in svg.read_text().splitlines()) + "\n")
 
 
-s, p, layer_data, v, shift, rr = [
+s, p, v, shift, rr = [
     pd.read_csv(R / (q + ".csv"))
-    for q in ("summary", "paired", "layers", "sensitivity", "shift", "rr_guarded")
+    for q in ("summary", "paired", "sensitivity", "shift", "rr_guarded")
 ]
 key = ["policy", "batch", "fabric"]
 labels = {
@@ -80,27 +80,32 @@ def show(x):
 
 def bars():
     fig, axs = plt.subplots(1, 2, figsize=(7.65, 2.65), sharey=True, gridspec_kw={"wspace": 0.30})
-    for ax, ref, title, xlim, ticks in zip(
+    for ax, ref, title in zip(
         axs,
         ["ste_demand", "ste_mean"],
         ["평균 수요 배치 대비", "단계별 비용 평균 배치 대비"],
-        [(-0.4, 5.7), (-3.12, 3.7)],
-        [[0, 1, 2, 3, 4], [-3, -2, -1, 0, 1, 2]],
     ):
         rows = filter_rows(p, alternative="ste_tail", reference=ref).set_index(key)
+        left = min(0.0, rows.lo_pct.min(), rows.improvement_pct.min())
+        right = max(0.0, rows.hi_pct.max(), rows.improvement_pct.max())
+        span = max(right - left, 1.0)
+        # Leave room for signed point labels to the right of every interval.
+        xlim = (left - span * 0.09, right + span * 0.42)
+        ticks = mpl.ticker.MaxNLocator(nbins=5).tick_values(left, right if right > left else 1.0)
+        ticks = ticks[(ticks >= left - 0.07 * span) & (ticks <= right + 0.08 * span)]
         ax.axvline(0, color=navy, linewidth=0.95)
         ax.axhline(3.5, color=pale, linewidth=0.8)
         for i, c in enumerate(SCENARIOS):
             r = rows.loc[c]
             x = r.improvement_pct
-            color = teal if x > 0 else red
+            color = grey if abs(x) < 1e-8 else (teal if x > 0 else red)
             ax.hlines(7 - i, r.lo_pct, r.hi_pct, color=color, linewidth=1.7)
             ax.vlines([r.lo_pct, r.hi_pct], 7 - i - 0.105, 7 - i + 0.105, color=color, linewidth=1)
             ax.plot(x, 7 - i, ("o" if c[-1] == "uniform" else "s"), ms=5.2, color=color)
             ax.text(
                 xlim[1],
                 7 - i,
-                f"{x:+.2f}",
+                f"{x:+.2f}" if abs(x) >= 0.005 else "0.00",
                 ha="right",
                 va="center",
                 color=color,
@@ -192,17 +197,16 @@ def topology_fig():
 
 
 def layer_chart():
-    df = filter_rows(layer_data, policy="pinned", batch=64, fabric="shared").pivot(
-        index="layer", columns="method", values="p95_us"
-    )
-    delta = 100 * (1 - df.ste_tail / df.ste_demand)
+    delta, _ = layer_effects(D.parent)
+    bottom, top = min(0.0, delta.min()), max(0.0, delta.max())
+    span = max(top - bottom, 2.0)
     fig, ax = plt.subplots(figsize=(7.4, 1.94))
     ax.bar(delta.index, delta, width=0.62, color=[teal if d > 0 else red for d in delta])
     ax.axhline(0, color=navy, lw=0.85)
     for i, d in enumerate(delta):
         ax.text(
             i,
-            d + (0.64 if d >= 0 else -0.75),
+            d + span * (0.035 if d >= 0 else -0.035),
             f"{d:+.1f}" if abs(d) > 1e-7 else "0",
             va="bottom" if d >= 0 else "top",
             ha="center",
@@ -211,8 +215,8 @@ def layer_chart():
         )
     ax.grid(axis="y", color=pale, lw=0.7)
     ax.set_axisbelow(True)
-    ax.set_ylim(-10.7, 16.3)
-    ax.set_yticks([-10, -5, 0, 5, 10, 15])
+    ax.set_ylim(bottom - 0.19 * span, top + 0.19 * span)
+    ax.yaxis.set_major_locator(mpl.ticker.MaxNLocator(nbins=6))
     ax.set_xticks(range(16), [f"L{i}" for i in range(16)])
     ax.set_xlim(-0.62, 15.62)
     ax.set_ylabel("p95 감소율 (%)")
@@ -220,26 +224,18 @@ def layer_chart():
 
 
 def case():
-    n = windows(trace(), partition()["test"], "pinned", 64)[7]
-    f = pd.read_csv(R / "search.csv", dtype={"owner": str})
-    f = filter_rows(f, policy="pinned", batch=64, fabric="shared", layer=7, selected=True)
+    example = select_case(D.parent)
+    scale = max(10, 10 * np.ceil(max(example.demand.matrix.max(), example.tail.matrix.max()) / 10))
     fig, axes = plt.subplots(1, 2, figsize=(7.1, 2.25), gridspec_kw={"wspace": 0.6})
-    topo = topology("shared")
-    for ax, meth, label in zip(axes, ["ste_demand", "ste_tail"], ["평균 수요", "Tail"]):
-        owner = np.array(list(map(int, f[f.method == meth].owner.iloc[0])))
-        pairs = traffic(n, owner)
-        t = sum(replay(pairs, topo))
-        if meth == "ste_demand":
-            j = np.flatnonzero(np.isclose(t, pct(t)))[0]
-            assert j == 22
-        M = pairs[j]
+    for ax, point, label in zip(axes, [example.demand, example.tail], ["평균 수요", "Tail"]):
+        M = point.matrix
         ax.imshow(
             M,
             cmap=mpl.colors.LinearSegmentedColormap.from_list(
                 "local", ["#EDF4F6", "#96C8C3", teal]
             ),
             vmin=0,
-            vmax=60,
+            vmax=scale,
         )
         for i in range(4):
             for k in range(4):
@@ -247,7 +243,7 @@ def case():
                     k,
                     i,
                     "–" if i == k else str(M[i, k]),
-                    color="white" if M[i, k] >= 41 else navy,
+                    color="white" if M[i, k] >= 0.68 * scale else navy,
                     ha="center",
                     va="center",
                     weight="bold",
@@ -261,7 +257,7 @@ def case():
         ax.set_xticks(range(4), [f"R{i}" for i in range(4)])
         ax.set_ylabel("출발")
         ax.set_xlabel("도착")
-        ax.set_title(f"{label}    {t[j]:.2f} μs", fontsize=10.4, weight="bold", pad=7)
+        ax.set_title(f"{label}    {point.time:.2f} μs", fontsize=10.4, weight="bold", pad=7)
         ax.set_aspect(0.68)
     save(fig, "case")
 
@@ -293,7 +289,7 @@ def links():
         ax.grid(axis="y", color=pale, lw=0.7)
         ax.set_xticks(range(4), ["6.25", "12.5", "25", "50"])
         ax.set_xlabel("업링크 대역폭 (GB/s)")
-        ax.set_ylim((-4, 108) if name == "up_strict_pct" else (0, 205))
+        ax.set_ylim((-4, 108) if name == "up_strict_pct" else (0, 1.15 * h.p95_us.max()))
     axes[0].legend(ncol=1, loc="upper right", frameon=False, fontsize=8.5)
     save(fig, "links")
 
@@ -323,7 +319,7 @@ def reversal():
                 size=8.6,
             )
     ax.set_xticks(range(3), ["원래 분리", "혼합으로 전환", "그룹 반전"])
-    ax.set_ylim(0, 145)
+    ax.set_ylim(0, 1.18 * h.p95_us.max())
     ax.grid(axis="y", color=pale, lw=0.65)
     ax.set_axisbelow(True)
     ax.set_ylabel("통신 p95 평균 (μs)")
@@ -401,6 +397,10 @@ def tables():
 
 
 def compile_pdf():
+    if json.loads((D.parent / "data/collector.json").read_text())["device"] == "cuda":
+        from report.gpu import render
+
+        (D / "main.typ").write_text(render(D.parent))
     typst.compile(str(D / "main.typ"), output=str(D / "ACN_MoE_Report_KO.pdf"), root=str(D))
 
 

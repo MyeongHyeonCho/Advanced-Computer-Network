@@ -98,15 +98,19 @@ ln -s "$PWD/.work/model" "$run/.work/model"
 
 `verify_routes.py`는 CPU에서 모델 내부의 실제 top-8 반환값을 처음 두 단계에 한해 대조한다. [검증 기록](results/route_check.json)에서 본 수집과 같은 512건 배치의 16,384회 선택은 순서까지 모두 일치했다. 배치 크기나 장치를 바꾸면 BF16 연산 차이로 선택이 달라질 수 있다.
 
-### CUDA 환경에서 수집과 평가를 한 번에 실행하기
+### RTX 5090에서 다시 수집하기
 
-CUDA용 PyTorch를 설치한 별도 Python 환경에서 프로젝트 루트의 다음 명령을 실행한다. 아래 예시의 `python`은 해당 환경의 실행 파일이어야 한다. 이 경로는 이번 서버의 장치 오류로 검증하지 못했다.
+현재 저장한 결과와 PDF는 CPU 기준선이다. 다음 명령은 별도 CUDA 환경과 새 실행 폴더를 사용한다. GPU에 접근할 수 없으면 기존 자료를 그대로 두고 중단한다.
 
 ```bash
-PYTHON=$(command -v python) BATCH=8 bash scripts/collect_gpu.sh
+source scripts/env.sh
+uv venv --python 3.12 .work/cuda-env
+uv pip install --python .work/cuda-env/bin/python -r requirements.txt
+uv pip install --python .work/cuda-env/bin/python 'torch==2.8.0+cu128' --index-url https://download.pytorch.org/whl/cu128
+BATCH=512 bash scripts/collect_gpu.sh
 ```
 
-실행 파일은 CUDA 접근 가능 여부를 먼저 확인한다. 이후 체크포인트의 해시를 검사하고, 8건 파일럿과 512건 본 실험을 차례로 실행한다. 원본은 유지하고 새 기록과 평가 결과만 `.work/cuda-*/`에 쓴다. `data/collector.json`의 장치명, 최대 할당·예약 메모리, 대표 expert 시간을 먼저 확인한다. 수집용 `BATCH`와 네트워크 평가용 배치 16·64는 독립이다. CUDA의 라우팅 결과는 이 보고서에 실린 CPU의 기록과 달라질 수 있다.
+스크립트는 BF16 행렬곱을 실행한 후 모델 파일의 해시를 검사한다. 8건 파일럿, 본 수집, 모델 내부의 top-8 대조, 장치별 경로 비교, 배치 탐색과 평가, 독립 검산, 전체 재현을 거친다. `BATCH`는 수집을 위한 최대 요청 수로, 가상 통신 배치 16·64와 독립이다. 측정값과 검증 기록을 확인한 후에만 `.work/cuda-*/` 아래에 새 보고서와 제출용 압축 파일을 생성한다.
 
 ## 배포와 보고서
 

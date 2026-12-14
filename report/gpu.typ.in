@@ -1,0 +1,210 @@
+#let ink = rgb("142F48")
+#let teal = rgb("00766D")
+#let orange = rgb("B34427")
+#let gray = rgb("4D6477")
+#let pale = rgb("D7E3E7")
+#let wash = rgb("F2F6F8")
+#let mint = rgb("E8F5F0")
+#let body = ("Noto Sans", "Noto Sans CJK KR", "DejaVu Sans")
+#let data = json("tables.json")
+#set document(title: "MoE 추론의 순간 수요를 고려한 Expert 배치", author: ("Hyeonseo Kim", "Myeonghyeon Cho", "Taejoon Han"), keywords: ("OLMoE","CVaR","Expert parallelism","All-to-all"))
+#set text(font: body, size: 11.1pt, lang:"ko", fill:ink, tracking:-.12pt)
+#set par(leading: .79em, spacing:1em, justify:false)
+#set page(paper:"a4", margin:(x:19mm,top:22mm,bottom:20mm),
+  header: context [
+    #set text(size:8.2pt, fill:gray, tracking:.12pt)
+    #text(weight:"bold",fill:teal)[ADVANCED COMPUTER NETWORK] #h(.6em) / #h(.6em) 고급컴퓨터네트워크
+    #h(1fr) #text(weight:"bold")[COURSE PROJECT] #h(.6em) 2026
+    #v(5pt)
+    #line(length:100%, stroke:.7pt+pale)
+  ],
+  footer: context [
+    #line(length:100%, stroke:.7pt+pale)
+    #v(4pt)
+    #text(size:8.1pt,fill:gray)[Burst-Aware Expert Placement for MoE Inference]
+    #h(1fr)#text(size:8.5pt,weight:"bold",fill:teal)[#(if counter(page).get().first() < 10 { "0" } else { "" })#counter(page).display()]#text(size:8.5pt,fill:gray)[ #h(3pt) \/  #counter(page).final().first()]
+  ])
+#show strong: it => text(weight:"bold", fill:ink, it.body)
+#show raw: it => text(font:("DejaVu Sans Mono","Noto Sans CJK KR"),size:8.5pt,fill:teal,it)
+#show heading.where(level:1): it => block(above:0pt,below:9pt)[#text(size:21pt,weight:"bold",tracking:-.5pt,it.body)]
+#show heading.where(level:2): it => block(above:16pt,below:8pt)[#text(size:14pt,weight:"bold",tracking:-.25pt,it.body)]
+#let tag(t) = block(above:0pt,below:9pt)[#text(size:8.6pt,weight:"bold",fill:teal,tracking:.7pt,t)]
+#let lead(t) = block(above:1pt,below:12pt)[#set par(leading:.6em)
+  #text(fill:gray,size:11.2pt,t)]
+#let cap(t) = block(above:4pt,below:10pt)[#set par(leading:.56em)
+  #text(size:9.15pt,fill:gray,t)]
+#let note(title,t,alert:false) = block(width:100%,inset:(x:11pt,y:9pt),above:10pt,below:9pt,
+  fill:if alert {rgb("FFF3ED")} else {mint},stroke:(left:2.1pt+(if alert {orange} else {teal}) ))[
+    #set par(leading:.57em,spacing:4pt)
+    #text(size:10.1pt,weight:"bold",fill:if alert {orange} else {teal},title)
+    #parbreak()
+    #text(size:10.15pt,t)
+]
+#let graph(n,w:100%) = block(above:7pt,below:2pt,width:100%)[#align(center)[#image("fig/"+n+".svg",width:w)]]
+#let tab(head,rows,cols,hi:-1,sz:9pt,pad:6.5pt,al:false) = block(width:100%,above:7pt,below:6pt)[
+  #set par(leading:.52em)
+  #set text(size:sz,tracking:-.12pt)
+  #table(
+    columns:cols,
+    align:(x,y)=> (if x==0 or al {left} else {right}) + horizon,
+    stroke:(x,y)=>(bottom:.43pt+pale),
+    inset:(x:4.6pt,y:pad),
+    fill:(x,y)=>if y==0 {ink} else if x==hi {mint} else if calc.even(y) {wash} else {white},
+    ..head.map(v=>text(fill:white,weight:"bold",size:sz - .22pt,v)),
+    ..rows.map(row=>row.enumerate().map(((i,v))=> text(weight:if i==hi or i==0 {"bold"} else {"regular"},fill:if i==hi {teal} else {ink},v))).flatten()
+  )
+]
+#let ref(i,url,txt) = block(above:7.5pt,below:7.5pt)[#set par(leading:.44em)
+  #grid(columns:(23pt,1fr),[#text(fill:teal,weight:"bold",size:8.7pt)[#i]], [#text(size:9.1pt,link(url,txt))])]
+#let sec(k,t,subtitle) = {tag(k);heading(level:1,t);lead(subtitle)}
+#let gap = v(1fr)
+
+#tag[FINAL REPORT   /   EXPERT PARALLELISM]
+#block(above:7pt,below:10pt)[#text(size:24.2pt,weight:"bold",tracking:-.65pt)[MoE 추론의 순간 수요를 고려한 Expert 배치]]
+#text(size:12.6pt,weight:"medium",fill:teal)[All-to-All 통신의 꼬리 지연을 줄이는 경사 기반 정적 배치]
+#v(8pt)
+#grid(columns:(1fr,1.15fr,1fr), gutter:10pt,
+  [*Hyeonseo Kim* #h(3pt) #text(size:9pt,fill:gray)[20265514]],
+  [*Myeonghyeon Cho* #h(3pt) #text(size:9pt,fill:gray)[20265375]],
+  [*Taejoon Han* #h(3pt) #text(size:9pt,fill:gray)[20255648]])
+#v(6pt)
+#line(length:100%, stroke:1pt+ink)
+== 초록
+MoE(Mixture of Experts) 모델은 토큰마다 일부 신경망 블록(expert)을 골라 실행한다. 여러 토큰이 같은 시점에 특정 expert를 선택하면 같은 링크에 전송이 몰린다. 이때 통신을 늦추는 것은 전체 바이트 수보다 마지막 전송이 끝나는 시각일 수 있다. 본 연구는 OLMoE의 실제 선택 기록을 고정하고, expert의 위치를 정하는 기준이 통신 지연에 미치는 영향을 측정했다.
+
+@@ABSTRACT@@
+#gap
+== Tail로 바꾸면 통신 지연은 얼마나 달라지는가
+#graph("effects")
+#cap[*그림 1.* Tail의 통신 p95 감소율. 점은 최종 평가값, 가로선은 요청 묶음을 짝지어 재표집한 95% 구간이다. 양수는 Tail의 지연이 더 짧음을 뜻한다. 행의 숫자는 가상 배치 크기이며 ○는 균일망, □는 공유망이다.]
+@@EXAMPLE@@
+#gap
+#note([단계별 수요를 어떻게 활용할 것인가], [@@CHOICE@@])
+#cap[*평가 범위*  라우팅, 메모리, 단일 expert 실행 시간은 GPU 한 장에서 측정했다. 통신 시간은 가상 랭크 네 개 사이의 링크 경합을 재생한 값이다. 물리 GPU 네 장의 처리량이나 전체 응답 시간은 평가하지 않았다.]
+
+#pagebreak()
+#sec([01   /   WORKLOAD], [무엇을 고정하고 무엇을 바꿨는가], [라우터가 선택한 expert는 그대로 유지한다. 각 expert를 저장할 랭크만 바꾸면 동일한 계산 요청이 네트워크의 어느 경로를 이용하는지 비교할 수 있다.])
+== 라우팅과 배치의 분리
+MoE 모델의 라우터는 토큰마다 일부 expert를 선택한다. 입력 활성값을 가진 랭크를 *출발 랭크*, 선택된 expert를 저장한 랭크를 *소유 랭크*라 한다. 두 랭크가 다르면 활성값을 보내고(dispatch), 계산 결과를 반환받는다(combine). 추론 중 여러 출발지와 목적지가 동시에 이 교환을 수행한다.
+
+학습된 라우터의 동작은 OLMoE #text(fill:teal)[[1, 2]]에서 얻었다. 같은 요청의 토큰이 서로 다른 데이터 분할로 흩어지지 않도록 요청 ID를 먼저 나눴다. 실제 추론의 한 묶음 안에서 각 요청은 독립된 문맥과 KV 캐시를 가진다. 가상 통신 묶음은 분할을 마친 뒤에 구성했다.
+#tab(("단계","설정","관측 또는 검증 항목"),(
+  ("입력","GSM8K 문장제 256건, MBPP Python 코드 256건","중복 없는 24토큰 접두부 [5, 6]"),
+  ("모델","OLMoE-1B-7B-0924 · BF16 · 16개 레이어","레이어당 64개 중 top-8 선택"),
+  ("생성","KV 캐시 사용, 매번 최댓값 토큰 선택","프리필 제외, 요청당 64회 디코드"),
+  ("기록","요청 × 단계 × 레이어 × 선택 순서","512 × 64 × 16 × 8 = 4,194,304건"),
+  ("검산","처음 두 단계에서 모델 내부 top-k를 직접 관측","131,072개 ID가 순서까지 일치"),
+), (48pt,1.35fr,1fr),al:true,sz:8.9pt,pad:5.4pt)
+#cap[*표 1.* MBPP에서는 질문 대신 예시 풀이 코드의 시작 부분을 사용했다. 종료 토큰이 관측된 요청은 @@EOS@@건이었다. 종료 여부와 무관하게 길이를 고정했다. 출력 품질은 평가 대상에서 제외했다.]
+#gap
+== 탐색·검증·평가 요청은 서로 겹치지 않는다
+#tab(("구분","수학","코드","전체 요청","B=16 묶음 / 윈도우","B=64 묶음 / 윈도우"),(
+  ("탐색", "96","96","192","12 / 768","3 / 192"),
+  ("검증", "32","32","64","4 / 256","1 / 64"),
+  ("최종 평가", "128","128","256","16 / 1,024","4 / 256")
+), (1fr,.65fr,.65fr,.95fr,1.65fr,1.65fr),hi:3)
+#cap[*표 2.* 윈도우는 한 묶음이 디코드 한 단계에서 레이어 하나를 실행한 단위다. 표의 값은 레이어당 개수다. 영역별 순열의 난수 시드는 20261214이며 각 분할에서 수학과 코드를 번갈아 배치했다.]
+*혼합* 조건에서는 모든 랭크가 수학과 코드를 절반씩 맡는다. *분리* 조건에서는 R0·R1은 수학, R2·R3은 코드를 맡는다. 각 랭크의 요청 수는 B/4로 같고 요청의 출발지는 64단계 내내 고정된다. 두 조건의 묶음 구성원과 디코드 시점은 같다.
+#gap
+== 수집과 재생의 경계
+먼저 8개 요청으로 두 단계를 실행해 모델과 수집기를 점검했다. 본 실험은 같은 체크포인트로 512개 요청을 @@BATCH@@개씩 처리했다. 이 크기는 통신 모의실험의 B=16 또는 B=64와 독립이다. 각 단계의 라우터 출력을 FP32로 정규화한 뒤 상위 8개 인덱스를 기록했다.
+
+검산에서는 같은 크기의 배치로 모델을 다시 실행하고 내부 top-k 함수가 실제 반환한 인덱스를 직접 읽었다. 파일럿 전체와 본 실험의 처음 두 단계에서 토큰과 expert 선택 순서가 원기록과 일치했다.
+#note([배치 크기와 수치 오차], [@@PILOT@@ 모든 배치 방법은 본 실험에서 얻은 하나의 기록을 공유한다. 따라서 배치 방법끼리 비교할 때는 라우팅 차이가 개입하지 않는다.])
+
+#pagebreak()
+#sec([01B   /   GPU MEASUREMENTS], [한 장의 GPU에서 측정한 추론 비용], [@@GPUINTRO@@])
+== 가중치 적재부터 생성까지
+#tab(("단계","측정 범위","경과 시간","최대 할당","최대 예약"),(
+@@PHASES@@
+), (76pt,1fr,74pt,71pt,71pt),sz:9.25pt,pad:6pt)
+#cap[*표 2a.* GPU 메모리는 PyTorch 할당기의 단계별 최대치다. 할당량은 사용 중인 텐서, 예약량은 재사용을 위해 확보한 블록까지 포함한다. 각 단계에는 이미 적재한 가중치가 포함된다. 단계별 최대치를 합산하지 않는다.]
+@@DECODE@@
+#gap
+== 한 expert에 여러 토큰이 모일 때
+#tab(("입력 행 수","이벤트 p50","이벤트 p95","행당 p50","호스트 p50","호스트 p95"),(
+@@EXPERTS@@
+), (1fr,1fr,1fr,.9fr,1fr,1fr),hi:1,sz:9.25pt,pad:6pt)
+#cap[*표 2b.* 단위는 μs다. 레이어 8의 expert 0에 너비 2,048인 BF16 합성 입력을 전달했다. 각 방식에서 5회 예열 뒤 30개 표본을 얻었다. 이벤트 표본은 같은 CUDA 스트림의 연속 32회 호출 시간을 32로 나눈 값이다. 호스트 표본은 호출 전후로 동기화한 단일 실행 시간이다.]
+@@EXPERT_NOTE@@
+#gap
+== 같은 모델에서 경로가 얼마나 일치하는가
+@@COMPARE@@
+#note([해석 범위], [동일한 입력에서도 BF16 반올림과 동점 처리에 따라 결과가 달라질 수 있다. 생성 토큰이 한 번 달라지면 뒤의 라우터는 서로 다른 문맥을 받는다. 그래서 두 장치의 전체 경로 일치율과 같은 토큰 이력을 유지한 구간의 일치율을 구분했다.])
+
+#pagebreak()
+#sec([02   /   NETWORK MODEL],[마지막 전송이 끝나는 시간을 계산한다],[출발지와 목적지가 같은 전송은 제외한다. 나머지는 랭크 쌍마다 한 메시지로 합치고, 경로를 공유하는 흐름에 대역폭을 재분배한다.])
+#graph("topology",w:93%)
+#cap[*그림 2.* 공유망에서 그룹을 건너는 메시지는 송신 포트, 방향별 업링크, 수신 포트를 사용한다. 같은 그룹의 메시지는 업링크를 거치지 않는다. 균일망에는 랭크별 송신·수신 포트 제약만 둔다. 모든 속도는 실험 시나리오 값이다.]
+== 선택 기록을 메시지로 변환
+한 레이어에서 $n_(t s e)$를 윈도우 $t$에 출발지 $s$가 expert $e$를 선택한 횟수, $X_(e r)$를 $e$의 소유자가 $r$일 때만 1인 변수로 둔다. BF16 활성 벡터 하나는 $2048 times 2 = 4096$ 바이트다. 원격 방향별 전송량은 다음과 같다.
+#align(center)[$ D_(t s r) = 4096 dot bold(1)_(s != r) sum_e n_(t s e) X_(e r) , quad C_(t s r) = D_(t r s) . $]
+같은 토큰의 여러 expert가 한 랭크에 있더라도 선택 횟수만큼 전송한다. B=16일 때는 로컬을 포함해 128회 선택, 편도 512 KiB에 해당한다. 원격 전송량은 대각선을 뺀 $D$와 $C$의 합이다. 경로상의 링크 수를 곱하지 않는다.
+#gap
+== 탐색용 하한과 평가용 재생 모델
+*탐색.* 각 단계에서 링크 $l$을 통과하는 바이트 합을 $b_(t l)$, 초당 전송 용량을 $c_l$로 둔다. 전송과 반환 각각의 최장 링크 점유 시간을 더해 비용 $z_t$를 구한다.
+#align(center)[$ z_t = max_l (b_(t l)^D / c_l) + max_l (b_(t l)^C / c_l) . $]
+*평가.* 모든 비어 있지 않은 메시지가 동시에 시작하고 각각 2 μs의 시작 비용을 치른다. 각 흐름의 전송률을 똑같이 높이다가 포화된 링크의 흐름은 고정하고, 남은 흐름은 잔여 용량 안에서 계속 높인다. 이것이 max-min 공정 할당이다. 다음 완료까지의 최소 시간만큼 진행하고, 완료된 흐름을 제거한 뒤 전송률을 다시 계산한다.
+
+마지막 dispatch가 끝나야 combine을 시작한다. 역방향 링크는 독립 자원이며 두 단계의 시간을 합산한다. 시작 비용은 한 단계 안에서 겹친다. 모든 전송이 로컬이면 그 단계의 시간은 0이다.
+#gap
+== 손계산으로 점검한 두 가지 경계
+해설서의 두 흐름이 1 MB씩 보낼 때, 독립된 1 GB/s 링크에서는 1 ms, 하나를 공유하면 2 ms가 걸렸다. 200개 윈도우의 두 랭크 예시에서는 총 원격 전송량과 단계별 비용 평균이 같은 두 배치의 편도 p95가 12에서 10으로 줄지만 p50은 8에서 10으로 늘었다. 단위는 한 선택의 전송 시간이다.
+#note([왜 링크 부하만으로 끝내지 않는가], [1 GB/s 포트에서 R0과 R2가 각각 R1에 3 kB, 다른 두 원격지에 각 1 kB를 보낸다고 하자. R1의 6 kB로 계산한 하한은 6 μs다. 두 송신 포트가 세 흐름을 지원하는 첫 3 μs에는 R1이 2 kB만 받는다. 남은 4 kB에 4 μs가 더 걸려 실제 재생값은 7 μs다. 이 검산에서는 시작 비용을 0으로 두었다.])
+
+#pagebreak()
+#sec([03   /   OPTIMIZATION],[평균을 내는 순서가 배치를 바꾼다],[한 번 평균을 낸 수요 행렬은 같은 순간에 몰린 선택을 복원할 수 없다. 수요를 집계하는 시점과 꼬리 구간에 부여하는 가중치를 분리해 비교한다.])
+== 세 가지 목적함수
+#tab(("기호","탐색 기준","계산 순서"),(
+  ([Demand],[$z(overline(n))$],[출발지별 수요를 먼저 평균한 뒤 병목 비용을 한 번 계산한다.]),
+  ([Trace],[$1/W sum_t z_t$],[각 윈도우의 병목 비용을 구한 뒤 W개를 평균한다.]),
+  ([Tail],[$"CVaR"_(0.95)(z)$],[비용이 큰 순서로 정확히 상위 5%의 질량을 평균한다.])
+), (65pt,96pt,1fr),al:true,sz:9.45pt)
+#cap[*표 3.* 세 방법에 동일한 링크 비용과 부하 제한을 적용한다. Demand는 평균 수요, Trace는 단계별 비용 평균, Tail은 비용의 꼬리 평균을 뜻한다. 모두 레이어별로 독립 최적화한다.]
+p95는 오름차순으로 정렬한 $W$개 중 $ceil(0.95W)$번째 값이다. CVaR95는 꼬리 지연의 크기까지 반영한다 #text(fill:teal)[[7]]. 예를 들어 탐색용 B=64의 192개 윈도우에서는 가장 큰 9개에 다음 값의 0.6배를 더해 9.6으로 나눈다. 경계에서 동률이면 남은 가중치를 동률 표본에 똑같이 나눈다.
+
+배치를 고정하면 각 링크의 부하는 수요에 선형이다. 선형함수들의 최댓값은 볼록하므로 $z(overline(n)) <= overline(z(n))$이다. 윈도우마다 병목 링크가 달라지면 부등식이 엄격해질 수 있다. 평균 수요만 보면 이러한 교대가 사라진다.
+#gap
+== 실제 배치에 적용하는 세 가지 제약
+*소유권과 용량.* 각 expert는 한 랭크에만 저장하며, 각 랭크는 레이어당 16개를 갖는다. Round-robin은 expert ID를 4로 나눈 나머지를 사용한다. Load는 선택량 순으로 expert를 꺼내 슬롯이 남은 랭크 중 누적 선택량이 가장 작은 곳에 넣는다.
+
+*연산 부하.* 각 윈도우에서 로컬까지 포함한 랭크별 선택 수의 최댓값을 구한다. 그 p95가 같은 레이어의 Load 배치보다 10% 넘게 크면 후보를 기각한다. 이 검사는 탐색 자료에서만 수행한다.
+#align(center)[$ G(X)= Q_(0.95) (max_r sum_(s,e) n_(t s e) X_(e r)) , quad G(X) <= 1.10 G(X_"Load") . $]
+#gap
+== 경사 갱신과 교환 탐색
+*① 초기화와 투영.* Load 소유 점수는 0.30, 나머지는 0으로 시작한다. 64×4 점수 행렬에서 각 랭크 열을 16번 복제한다. 선형 할당 문제를 풀어 점수 합을 최대화하는 64개 슬롯을 채운다.
+
+*② 경사 추정.* 순전파에서는 정수 배치의 실제 비용을 계산한다. 역전파에서는 링크 최댓값에 log-sum-exp의 미분을 쓰고, 행별 softmax에 대한 직통 추정기(STE)를 적용한다 #text(fill:teal)[[8]]. 열별 평균 경사를 빼 슬롯 총량 방향을 제거한다. 평활 온도는 4 KiB를 25 GB/s로 보내는 0.16384 μs다.
+
+*③ 실행 가능성 복구.* Adam으로 64회 갱신한다. 학습률 0.10, 두 모멘트 계수 0.9와 0.999, 안정화 항은 $10^(-8)$이다. 부하 초과 시 최선 배치로 돌아가며 점수에 최선 배치와 기각 배치의 차이의 0.30배를 더한다. 허용된 후보 중 목적값이 가장 작은 배치를 보관한다.
+
+*④ 교환.* 서로 다른 두 랭크에서 하나씩 골라 256회 교환을 시도한다. 제약을 지키고 목적값이 낮아질 때만 채택한다. 교환 전용 대조군은 같은 초기값에서 320회 교환한다. 기각한 후보도 예산에 포함한다.
+
+@@PRIMARY@@@@ANALYSIS@@#pagebreak()
+#sec([10   /   CONCLUSION & REPRODUCIBILITY],[결론과 재현 범위],[@@CONCLUSION@@])
+== 네트워크 관점의 결론
+@@DECISION@@
+
+선행 연구 Lina #text(fill:teal)[[3]]는 분산 MoE의 통신 병목과 동적 자원 배정을, GEM #text(fill:teal)[[4]]은 GPU 성능 차이와 동시 선택을 다뤘다. 본 실험은 같은 처리 능력을 가정한 네 랭크에 복제 없이 expert를 배정하고, 링크 경합과 목적함수의 영향을 분리해서 비교했다.
+#gap
+== 검산과 한계
+#tab(("검증 단계","확인 결과"),(
+ ("라우팅 수집","모든 선택 집합은 서로 다른 ID 8개로 구성됐다. 각 레이어에서 64개가 모두 관측됐다."),
+ ("위치표와 제약","@@GUARDS@@"),
+ ("독립 구현","@@AUDIT@@"),
+ ("전체 재실행","실행 시간을 제외하고 요청 분할, 결과표 14개와 재생 배열 68개가 허용 오차 안에서 일치했다."),
+), (80pt,1fr),al:true,sz:9.1pt,pad:5pt)
+#cap[*표 9.* 윈도우 수는 68개 배치·조건 조합에 걸쳐 같은 요청을 재사용한 합계다. 재현 절차는 README.md, 위치표는 placements.csv, 독립 검산은 audit.json에 기록했다.]
+@@LIMITS@@
+#gap
+#note([재현 환경], [@@ENV@@])
+== 참고문헌 및 실험 근거
+#ref([P],"https://github.com/MyeongHyeonCho/Advanced-Computer-Network/tree/b76f7188fe1525dd070821954a13483ca2da660c",[Kim, Cho & Han. Burst-Aware Expert Placement for MoE Inference. 제안서 및 한국어 해설서 1–20쪽.])
+#ref([1],"https://arxiv.org/abs/2409.02060",[Muennighoff et al. OLMoE: Open Mixture-of-Experts Language Models. arXiv:2409.02060.])
+#ref([2],"https://huggingface.co/allenai/OLMoE-1B-7B-0924/blob/6d84c48581ece794365f2b8e9cfb043c68ade9c5/config.json",[Ai2. OLMoE-1B-7B-0924, revision 6d84c485. ] + link("https://github.com/huggingface/transformers/blob/v4.55.4/src/transformers/models/olmoe/modeling_olmoe.py")[Transformers v4.55.4, OLMoE implementation.])
+#ref([3],"https://www.usenix.org/conference/atc23/presentation/li-jiamin",[Li et al. Accelerating Distributed MoE Training and Inference with Lina. USENIX ATC, 2023.])
+#ref([4],"https://arxiv.org/abs/2605.19945",[Wawdhane et al. GEM: GPU-Variability-Aware Expert to GPU Mapping for MoE Systems. arXiv:2605.19945.])
+#ref([5],"https://arxiv.org/abs/2110.14168",[Cobbe et al. Training Verifiers to Solve Math Word Problems. GSM8K, 2021.])
+#ref([6],"https://arxiv.org/abs/2108.07732",[Austin et al. Program Synthesis with Large Language Models. MBPP, 2021.])
+#ref([7],"https://sites.math.washington.edu/~rtr/papers/rtr187-CVaR2.pdf",[Rockafellar & Uryasev. Conditional Value-at-Risk for General Loss Distributions. J. Banking & Finance, 2002.])
+#ref([8],"https://arxiv.org/abs/1308.3432",[Bengio et al. Estimating or Propagating Gradients Through Stochastic Neurons for Conditional Computation. 2013.])
