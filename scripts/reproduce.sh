@@ -11,3 +11,6 @@ mkdir -p "$dest"
 "$py" -m moe.controls --out "$dest"
 "$py" -m moe.robust --out "$dest"
 "$py" scripts/compare.py results "$dest"
+if [[ -f results/device_replay.csv ]]; then
+    "$py" -m moe.device_replay --out "$dest" --check
+fi

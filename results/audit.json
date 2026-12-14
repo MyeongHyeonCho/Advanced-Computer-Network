@@ -11,7 +11,7 @@
   "layer_placements": 1088,
   "test_layer_windows": 696320,
   "guard_failures_except_rr": 0,
-  "rr_guard_failures": 84,
+  "rr_guard_failures": 76,
   "max_abs_dispatch_error_us": 3.552713678800501e-14,
   "checks": [
     "prompt and trace hashes",

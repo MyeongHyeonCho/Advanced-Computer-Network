@@ -212,6 +212,7 @@ def layer_chart():
             ha="center",
             color=navy if d >= 0 else red,
             fontsize=8.3,
+            bbox=dict(facecolor="white", edgecolor="none", pad=0.45),
         )
     ax.grid(axis="y", color=pale, lw=0.7)
     ax.set_axisbelow(True)
@@ -229,14 +230,23 @@ def case():
     fig, axes = plt.subplots(1, 2, figsize=(7.1, 2.25), gridspec_kw={"wspace": 0.6})
     for ax, point, label in zip(axes, [example.demand, example.tail], ["평균 수요", "Tail"]):
         M = point.matrix
-        ax.imshow(
+        # Keep both transfer matrices as vector cells, including at print resolution.
+        edges = np.arange(5) - 0.5
+        ax.pcolormesh(
+            edges,
+            edges,
             M,
             cmap=mpl.colors.LinearSegmentedColormap.from_list(
                 "local", ["#EDF4F6", "#96C8C3", teal]
             ),
             vmin=0,
             vmax=scale,
+            shading="flat",
+            edgecolors="face",
+            linewidth=0.2,
         )
+        ax.set_xlim(-0.5, 3.5)
+        ax.set_ylim(3.5, -0.5)
         for i in range(4):
             for k in range(4):
                 ax.text(

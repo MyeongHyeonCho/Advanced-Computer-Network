@@ -1,0 +1,22 @@
+.....................................................                    [100%]
+53 passed in 1.88s
+fit mixed 16 uniform
+fit mixed 16 shared
+fit mixed 64 uniform
+fit mixed 64 shared
+fit pinned 16 uniform
+fit pinned 16 shared
+fit pinned 64 uniform
+fit pinned 64 shared
+selected 1088 from 2624 layer placements
+replay mixed 16 uniform
+replay mixed 16 shared
+replay mixed 64 uniform
+replay mixed 64 shared
+replay pinned 16 uniform
+replay pinned 16 shared
+replay pinned 64 uniform
+replay pinned 64 shared
+finished 1088 layers 64 paired intervals
+PASS: request split, 14 tables and 68 replay arrays. Measured runtimes excluded.
+PASS: fixed-placement device replay, 48 measurements

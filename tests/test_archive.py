@@ -22,6 +22,8 @@ def test_device_evidence():
         outcome = verify(ROOT, require_5090=True)
         assert outcome["main_trace_sha256"] == meta["trace_sha256"]
         assert outcome["main_assignments"] == 4194304
+        assert outcome["main_router_checks"] == 524288
+        assert outcome["replay_steps_per_request"] == 64
 
 
 def test_headline_and_case_from_tables():

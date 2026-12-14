@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 from moe.design import pct
-from report import analysis_pages, primary_pages
+from report import analysis_pages, device_page, primary_pages
 from scripts import compare_devices, verify_gpu
 
 
@@ -48,28 +48,41 @@ def key_results(root):
     range_text = (
         f"{mind:.2f}–{maxd:.2f}%" if mind > 0 else f"{signed(mind)}%에서 {signed(maxd)}% 사이"
     )
+    count_text = "8개 조건 모두" if count == 8 else f"8개 조건 중 {count}개"
     abstract = (
-        "요청 512건에서 디코드 토큰 32,768개를 수집했다. 요청 배정과 활성 요청 수, 망 구조를 바꿔 "
+        "RTX 5090 한 장에서 요청 512건의 디코드 토큰 32,768개를 수집했다. 요청 배정과 활성 요청 수, 망 구조를 바꿔 "
         "가상 랭크 4개의 통신을 비교했다. 단계별 비용 중 상위 5%의 평균을 줄인 *Tail*은 "
-        f"평균 수요를 최적화한 *Demand*보다 8개 조건 중 *{count}개에서 레이어별 통신 p95의 평균이 낮았다.* "
+        f"평균 수요를 최적화한 *Demand*보다 *{count_text}에서 레이어별 통신 p95의 평균이 낮았다.* "
         f"조건별 감소율은 {range_text}였다."
     )
     example = (
-        f"감소율이 가장 큰 조건은 {scene}였다. 이때 Demand는 {case.ste_demand:.2f} μs, "
+        f"감소율이 가장 큰 조건은 {scene}이었다. 이때 Demand는 {case.ste_demand:.2f} μs, "
         f"Tail은 {case.ste_tail:.2f} μs였다. 레이어 16개를 따로 보면 Tail의 지연이 더 낮은 곳은 "
         f"{int(best.wins)}개, 같은 곳은 {int(best.ties)}개, 더 높은 곳은 {int(best.losses)}개였다."
     )
+    positive = t[t.lo_pct > 1e-8]
     choice = (
-        "단계별 비용의 평균을 줄인 Trace와 비교하면 Tail의 p95가 더 낮은 조건은 "
-        f"균일망에서 {winners[0]}/4, 공유망에서 {winners[1]}/4였다. "
-        f"Trace 대비 Tail의 감소율에 대한 95% 재표집 구간이 양수에만 걸친 경우는 {int((t.lo_pct > 0).sum())}개였다."
+        f"단계별 비용의 평균을 줄인 Trace와 비교하면 Tail의 p95가 더 낮은 조건은 "
+        f"균일망에서 {winners[0]}개, 공유망에서 {winners[1]}개였다. "
     )
+    if len(positive) == 1:
+        only = positive.iloc[0]
+        name = ("혼합" if only.policy == "mixed" else "분리") + "·"
+        name += ("균일" if only.fabric == "uniform" else "공유") + f"·{only.batch}"
+        choice += (
+            f"Trace 대비 감소율의 95% 재표집 구간이 모두 양수인 경우는 {name}뿐이었다"
+            f"({only.lo_pct:.2f}–{only.hi_pct:.2f}%)."
+        )
+    else:
+        choice += f"Trace 대비 감소율의 95% 재표집 구간이 모두 양수인 경우는 {len(positive)}개였다."
+    ending = f"단계별 비용의 평균을 줄인 Trace와 비교하면 Tail이 앞선 조건은 {sum(winners)}개였다."
+    if winners == [0, 4] and (t[t.fabric == "uniform"].improvement_pct < -1e-8).all():
+        ending = "Trace와 Tail 중에서는 균일망 네 조건 모두 Trace가, 공유망 네 조건 모두 Tail이 더 빨랐다."
     return dict(
         ABSTRACT=abstract,
         EXAMPLE=example,
         CHOICE=choice,
-        CONCLUSION=f"평균 수요로 최적화했을 때보다 Tail의 p95가 낮은 조건은 8개 중 {count}개였다. "
-        f"단계별 평균 비용을 최적화한 Trace를 기준으로 하면 {sum(winners)}개였다.",
+        CONCLUSION=f"Tail은 Demand와 비교한 {count_text}에서 더 낮은 통신 p95를 보였다. " + ending,
     )
 
 
@@ -80,13 +93,13 @@ def measurements(meta, pilot, check, devices):
     cross = check["batch8_vs_main_first8"]
     mismatch = cross["router_count"] - cross["unordered_top8_matches"]
     probe = (
-        f"파일럿과 본 실험에서 처음 8건의 2단계·16개 레이어를 맞춰 보니 "
+        f"파일럿과 본 실험에서 첫 8건의 두 단계와 16개 레이어를 비교하면 "
         f"256번 중 {mismatch}번은 선택된 expert 집합이 달랐다."
     )
     intro = (
         f"{board} 한 장에서 OLMoE의 전체 가중치 약 69.2억 개를 BF16으로 적재했다. "
         f"8건 파일럿의 최대 할당량은 {pilot['peak_allocated_MiB'] / 1024:.2f} GiB였다. "
-        f"본 실험은 {batch}건씩 총 {len(meta['batches'])}개 배치로 진행했다."
+        f"본 실험에서는 수집 배치 크기를 {batch}로 설정했다."
     )
     ds = np.array([sec for b in meta["batches"] for sec in b["decode_s"]])
     ps = sum(b["prefill_s"] for b in meta["batches"])
@@ -109,8 +122,8 @@ def measurements(meta, pilot, check, devices):
             )
         )
     decode = (
-        f"배치 단위 디코드 {ds.size:,}회의 중앙값은 {1000 * np.median(ds):.2f} ms, "
-        f"p95는 {1000 * pct(ds):.2f} ms였다. 디코드 시간으로 나눈 수집 속도는 "
+        f"디코드 {ds.size:,}회의 배치당 시간 중앙값은 {1000 * np.median(ds):.2f} ms, "
+        f"p95는 {1000 * pct(ds):.2f} ms였다. 디코드 구간의 수집 속도는 "
         f"초당 {32768 / ds.sum():,.1f}토큰이다. 이 시간에는 경로 추출과 단계별 동기화가 포함된다. "
         "수집 전체에는 아래의 expert 측정과 결과 압축도 포함된다."
     )
@@ -179,11 +192,14 @@ def conclusion(root, meta, audit):
     shift = shift.set_index("test_policy").p95_us
     placement = audit["layer_placements"]
     bad = audit["rr_guard_failures"]
+    joint = pd.read_csv(root / "results/shift.csv").query("batch==64 and method=='symmetric'")
+    joint = joint.set_index("test_policy").p95_us
     decision = (
         f"공유망에서 64개 요청의 출발 그룹을 뒤집으면 분리 배정에 맞춰 둔 Tail의 p95는 "
         f"{shift.pinned:.2f} μs에서 {shift.reverse:.2f} μs로 바뀌었다. "
-        "링크 용량과 출발지 분포가 안정적인지 확인한 뒤, 평균 수요와 단계별 비용을 이용한 배치를 "
-        "같은 검증 요청에서 비교하는 방식을 권한다."
+        f"두 배정을 함께 고려하면 각각 {joint.pinned:.2f} μs와 {joint.reverse:.2f} μs였다. "
+        "배치를 결정할 때는 어떤 요청이 어느 그룹에서 출발할지, 자주 쓰는 조건과 최악의 조건 중 "
+        "어느 쪽의 지연을 줄일지 먼저 정해야 한다."
     )
     guards = (
         f"{placement:,}개 레이어 배치에서 소유권과 슬롯 수를 확인했다. "
@@ -237,7 +253,10 @@ def render(root: Path):
     ):
         raise ValueError("Incomplete audit")
     log = (root / "results/reproduction.log").read_text()
-    if "PASS: request split, 14 tables and 68 replay arrays." not in log:
+    if (
+        "PASS: request split, 14 tables and 68 replay arrays." not in log
+        or "PASS: fixed-placement device replay, 48 measurements" not in log
+    ):
         raise ValueError("Reproduction must pass before releasing results")
     with np.load(root / "data/trace.npz") as archive:
         if not all(
@@ -249,4 +268,5 @@ def render(root: Path):
         | measurements(meta, pilot, check, devices)
         | conclusion(root, meta, audit)
     )
+    fields["DEVICE"] = device_page.render(root, devices, row)
     return typeset(root, fields)

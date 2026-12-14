@@ -84,7 +84,7 @@ uv pip install --python .work/cuda-env/bin/python 'torch==2.8.0+cu128' --index-u
 BATCH={meta["batch"]} bash scripts/collect_gpu.sh
 ```
 
-8개 요청의 파일럿과 512개 요청의 본 수집을 마치면 [검증 코드](scripts/verify_routes.py)가 동일한 배치로 처음 두 단계의 생성 토큰과 모델 내부 top-8을 다시 읽는다. GPU 수집 배치와 가상 네트워크 배치 16·64는 독립이다. 드라이버, 배치 크기와 라이브러리에 따라 선택 기록이 달라질 수 있다.
+8개 요청의 파일럿과 512개 요청의 본 수집을 마치면 [검증 코드](scripts/verify_routes.py)가 동일한 배치에서 전 단계를 다시 생성해 모델 내부 top-8을 직접 확인한다. [본 실험 검산](results/route_check.json)에서 생성 토큰 32,768개와 선택 ID 4,194,304개가 순서까지 일치했다. GPU 수집 배치와 가상 네트워크 배치 16·64는 독립이다. 드라이버, 배치 크기와 라이브러리에 따라 선택 기록이 달라질 수 있다.
 
 ## 배포와 보고서
 

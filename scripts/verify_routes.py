@@ -1,7 +1,7 @@
 """Validate greedy decode directly against OLMoE's returned top-k indices.
 
 Use the device and collection batch size recorded in each collector.json.
-Replay every pilot step and the first two decode steps of every main batch.
+Replay the entire pilot and every CUDA decode step. CPU checks use two steps.
 """
 
 from contextlib import ExitStack
@@ -143,6 +143,7 @@ def main():
     if (pilot["model"], pilot["revision"]) != (meta["model"], meta["revision"]):
         raise ValueError("Pilot and main checkpoints must match")
 
+    main_steps = meta["steps"] if meta["device"] == "cuda" else STEPS
     torch.set_num_threads(pilot["threads"])
     torch.manual_seed(20261214)
     model = transformers.AutoModelForCausalLM.from_pretrained(
@@ -154,7 +155,7 @@ def main():
     checks = {
         "method": "Observe returned torch.topk indices in model during greedy decode",
         "main_batch": meta["batch"],
-        "steps_per_request": STEPS,
+        "steps_per_request": main_steps,
         "pilot_steps_per_request": pilot["steps"],
         "pilot_batch": pilot["batch"],
         "pilot_device": pilot["device"],
@@ -190,9 +191,11 @@ def main():
             checks["batch8_vs_main_first8"] = compare(
                 tuple(a[:, :common] for a in small), tuple(a[:8, :common] for a in main_ref)
             )
-    matched, checks["main_batches_verified"] = replay(model, inputs, meta, STEPS)
+    matched, checks["main_batches_verified"] = replay(model, inputs, meta, main_steps)
     checks["main_requests_verified"] = len(matched[0])
-    checks["matched_main_batch_vs_main"] = compare(matched, tuple(a[:, :STEPS] for a in main_ref))
+    checks["matched_main_batch_vs_main"] = compare(
+        matched, tuple(a[:, :main_steps] for a in main_ref)
+    )
     checks["matched_shape_pass"] = (
         checks["matched_pilot"]["exact"] and checks["matched_main_batch_vs_main"]["exact"]
     )

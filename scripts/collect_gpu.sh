@@ -51,6 +51,7 @@ source scripts/env.sh
 for stage in fit evaluate controls robust; do
     "$py" -m "moe.$stage"
 done
+"$py" -m moe.device_replay
 "$py" scripts/audit.py
 bash scripts/reproduce.sh .work/reproduction 2>&1 | tee results/reproduction.log
 "$py" -m report.build

@@ -188,7 +188,7 @@ def _shift(shift, profiles, placements):
     worst, robust = max(base, rev), max(a.p95_us, b.p95_us)
     first, both = "원래 배정 Tail", "두 배정 Tail"
     return f"""#pagebreak()
-#sec([09   /   DISTRIBUTION SHIFT],[출발 그룹이 뒤바뀔 때의 정적 배치],[분리 조건에서 학습한 위치표를 고정한 채 수학과 코드의 출발 그룹을 서로 맞바꿨다. 두 배정을 함께 고려해 배치를 다시 고르면 원래 배정과 반전 배정의 통신 시간이 어떻게 달라지는지 평가했다.])
+#sec([09A   /   DISTRIBUTION SHIFT],[출발 그룹이 뒤바뀔 때의 정적 배치],[분리 조건에서 학습한 위치표를 고정한 채 수학과 코드의 출발 그룹을 서로 맞바꿨다. 두 배정을 함께 고려해 배치를 다시 고르면 원래 배정과 반전 배정의 통신 시간이 어떻게 달라지는지 평가했다.])
 #graph("shift",w:96%)
 #cap[*그림 6.* 공유망 B=64. 원래 배정 Tail은 분리 조건만, 두 배정 Tail은 분리와 그룹 반전 조건을 함께 사용했다. 모든 실험의 네트워크는 양방향 전송을 허용한다. 그룹 반전에서는 수학이 R2·R3, 코드가 R0·R1에서 출발한다.]
 == 출발 그룹과 expert 선택의 관계

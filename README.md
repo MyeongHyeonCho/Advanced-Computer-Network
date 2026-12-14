@@ -2,47 +2,47 @@
 
 [최종 보고서 PDF](report/ACN_MoE_Report_KO.pdf) · [실험 요약](results/summary.csv) · [전문가 배치표](results/placements.csv) · [입력 출처와 라이선스](data/PROVENANCE.md)
 
-OLMoE-1B-7B-0924가 실제로 선택한 전문가를 고정하고, 전문가의 위치만 바꾸면 느린 통신 구간이 얼마나 줄어드는지 검증했다. **평균 수요를 최적화한 배치보다 상위 5% 비용을 최적화한 배치의 통신 p95가 8개 조건에서 0.89~3.27% 낮았다.** 균일망에서는 각 구간의 비용을 평균해 최적화한 방법이 네 조건 모두에서 가장 빨랐다.
+OLMoE-1B-7B-0924의 라우팅을 고정하고 expert의 위치만 바꿨다. RTX 5090 한 장에서 요청 512건의 디코드 토큰 32,768개를 수집했다. 요청 배정과 활성 요청 수, 망 구조를 바꿔 가상 랭크 4개의 통신을 비교했다. 단계별 비용 중 상위 5%의 평균을 줄인 **Tail**은 평균 수요를 최적화한 **Demand**보다 **8개 조건 모두에서 레이어별 통신 p95의 평균이 낮았다.** 조건별 감소율은 1.07–4.07%였다. 단계별 비용의 평균을 줄인 Trace와 비교하면 Tail의 p95가 더 낮은 조건은 균일망에서 0개, 공유망에서 4개였다. Trace 대비 감소율의 95% 재표집 구간이 모두 양수인 경우는 분리·공유·16뿐이었다(0.91–2.69%).
 
-RTX 5090의 [장치 오류 기록](data/device_check.txt)에 Xid 79와 CUDA 초기화 실패가 남아 있어, Ryzen 9 9900X에서 BF16 모델을 실행했다. 통신 시간은 가상 rank 4개의 흐름 단위 시뮬레이션 결과다. 물리 GPU 4대의 처리 속도나 모델 전체 응답 시간은 측정하지 않았다.
+**NVIDIA GeForce RTX 5090 한 장**에서 [BF16 추론과 메모리, 대표 expert의 시간을 측정](data/collector.json)했다. 본 실험에서 최대 할당량은 18.63 GiB, 최대 예약량은 30.72 GiB다. 레이어 8의 expert 0에 2·8·64행을 입력한 CUDA 이벤트 시간의 중앙값은 각각 22.89 · 23.25 · 24.65 μs였다. [장치별 라우팅 비교](results/devices.json)에 쓴 CPU 기록은 `data/cpu_reference/`에 별도로 보관했다.
 
 ## 주요 결과
 
-아래 값은 테스트 요청 256건에서 계산한 **16개 층의 통신 p95 평균**이다. 단위는 µs이며 낮을수록 좋다. 각 층에서 같은 시점의 dispatch와 combine을 더한 후 p95를 구했다.
+네 개 가상 랭크의 통신 시간은 흐름 수준의 모의실험으로 구했다. 아래 표는 평가 요청 256건에 대한 **16개 레이어의 통신 p95 평균**으로 단위는 μs다. 레이어마다 같은 시점의 dispatch와 combine 시간을 더하고 p95를 구했다. 굵은 값이 세 목적함수 중 가장 낮은 값이다.
 
 | 요청 배정 | 활성 요청 | 망 | 평균 수요 | 구간 비용 평균 | 상위 5% 평균 | 평균 수요 대비 상위 5% 방식의 감소율 |
 |---|---:|---|---:|---:|---:|---:|
-| 혼합 | 16 | 균일 | 14.465 | **13.994** | 14.117 | 2.41% |
-| 혼합 | 16 | 공유 | 29.231 | 28.371 | **28.289** | 3.22% |
-| 혼합 | 64 | 균일 | 41.171 | **40.086** | 40.332 | 2.04% |
-| 혼합 | 64 | 공유 | 96.611 | 95.259 | **94.767** | 1.91% |
-| 영역별 분리 | 16 | 균일 | 13.851 | **13.431** | 13.615 | 1.70% |
-| 영역별 분리 | 16 | 공유 | 23.005 | 22.555 | **22.309** | 3.03% |
-| 영역별 분리 | 64 | 균일 | 39.000 | **37.812** | 38.652 | 0.89% |
-| 영역별 분리 | 64 | 공유 | 72.690 | 70.601 | **70.314** | 3.27% |
+| 혼합 | 16 | 균일 | 14.527 | **14.015** | 14.158 | 2.54% |
+| 혼합 | 16 | 공유 | 29.027 | 28.371 | **28.330** | 2.40% |
+| 혼합 | 64 | 균일 | 40.932 | **40.209** | 40.495 | 1.07% |
+| 혼합 | 64 | 공유 | 96.611 | 95.259 | **94.972** | 1.70% |
+| 영역별 분리 | 16 | 균일 | 13.960 | **13.400** | 13.554 | 2.91% |
+| 영역별 분리 | 16 | 공유 | 23.169 | 22.678 | **22.227** | 4.07% |
+| 영역별 분리 | 64 | 균일 | 39.287 | **37.761** | 38.714 | 1.46% |
+| 영역별 분리 | 64 | 공유 | 72.936 | 70.601 | **70.150** | 3.82% |
 
 - **요청 배정**은 수학과 코드 요청을 모든 rank에 섞는 `mixed`와 수학은 0·1, 코드는 2·3에 배정하는 `pinned`를 비교한다. 각 요청의 출발 rank는 64단계 동안 유지한다.
 - **통신망**은 rank별 송수신 각 25 GB/s인 `uniform`과 두 그룹 사이에 방향별 12.5 GB/s 링크를 추가한 `shared`다. 메시지는 동시에 시작하며 초기 지연은 2 µs다. 원격 전문가 선택 한 건당 편도 4 KiB를 보내고, 전송이 끝날 때마다 남은 흐름에 대역폭을 다시 나눈다.
 - **최적화**는 같은 초기 배치에서 평균 수요 비용(`ste_demand`), 구간별 비용 평균(`ste_mean`), 구간별 비용의 CVaR95(`ste_tail`)를 각각 최소화한다. 세 방법 모두 기울기 갱신 64회와 교환 후보 256개를 사용한다. `swap_*`은 교환 후보 320개만 평가한다.
-- **요청 배정이 바뀌면 효과도 달라진다.** 공유망·64개 요청에서 `pinned`에 맞춘 `ste_tail` 배치를 유지하고 수학과 코드의 출발 그룹을 뒤집으면 70.314 µs가 123.644 µs로 늘었다. 양쪽 배정을 함께 고려한 [추가 실험](results/shift.csv)에서는 각각 95.791 µs와 95.587 µs였다. 이 조건의 테스트 배치는 4개뿐이므로 [신뢰구간](results/paired.csv)도 제한된 표본을 반영한다.
 
 ## 저장된 라우팅으로 재현하기
 
-Linux, Bash, Python 3.12, uv, C++17을 지원하는 g++를 사용한다. 아래 명령은 프로젝트 최상위 폴더에서 실행한다. 아래 첫 세 줄로 환경을 한 번 설치하면 모델 가중치와 PyTorch 없이 오프라인으로 배치 탐색과 평가를 다시 실행할 수 있다.
+Linux, Bash, Python 3.12, uv, g++(C++17)를 사용한다. 아래 명령은 프로젝트 루트에서 실행한다. 환경 설치 후 평가와 그림 생성은 GPU와 PyTorch 없이도 가능하다. PyTorch가 없는 환경에서는 모델 내부 호출을 모사하는 선택적 테스트가 생략된다.
 
 ```bash
 source scripts/env.sh
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -r requirements.txt
+python scripts/verify_gpu.py --require-5090
+python scripts/compare_devices.py
 bash scripts/reproduce.sh .work/reproduction
 python scripts/audit.py --out .work/reproduction
+python -m report.build
 ```
 
-새 셸에서는 `source scripts/env.sh`만 다시 실행한다. 이 파일은 프로젝트의 가상환경을 경로에 추가하고 캐시를 `.work/` 아래에 두며 BLAS 스레드 수를 1로 고정한다.
-
-1. `reproduce.sh`는 단위 검사 후 `moe.fit`, `moe.evaluate`, `moe.controls`, `moe.robust`를 순서대로 실행한다. [비교 스크립트](scripts/compare.py)가 기준 `results/`와 요청 분할, CSV 14개, 원시 배열 68개를 대조한다. 실행 시간은 비교에서 제외한다.
-2. `audit.py`는 최적화 코드와 C++ 시뮬레이터를 불러오지 않고 NumPy로 배치 제약과 각 전송을 다시 계산한다. [기준 검사 결과](results/audit.json)에서 테스트 구간 696,320개의 최대 dispatch 시간 오차는 약 3.6 × 10⁻¹⁴ µs였다.
-3. 보고서는 `python -m report.build`로 [PDF](report/ACN_MoE_Report_KO.pdf)를 다시 생성한다. Python 패키지 `typst==0.13.7`과 시스템 글꼴 Noto Sans CJK KR, Noto Sans, DejaVu Sans, NanumGothic이 필요하다.
+- `verify_gpu.py`는 저장된 GPU 메타데이터, 시간과 메모리 표본, 라우팅 검증 기록과 해시를 확인한다. 실제 장치에 접근하는 검산은 아래 모델 재실행 단계에서 진행한다.
+- `reproduce.sh`는 평가 전체를 다시 실행하고 요청 분할, CSV 14개와 원시 배열 68개를 비교한다. 측정 시간은 비교에서 제외한다. `audit.py`는 독립 NumPy 구현으로 각 전송을 다시 계산한다.
+- 보고서 생성에는 시스템 글꼴 Noto Sans CJK KR, Noto Sans, DejaVu Sans, NanumGothic이 필요하다. 그림과 본문은 `results/`의 검증된 원본을 읽는다.
 
 ## 결과 파일 읽기
 
@@ -70,37 +70,11 @@ owners = m.sort_values("layer")[[f"E{i}" for i in range(64)]].to_numpy()
 print(owners[0, 7])  # 0층 전문가 7의 소유 rank
 ```
 
-`feasible`은 탐색 데이터에서 가장 바쁜 rank의 구간별 선택 수 p95가 부하 분산 기준(`load`)의 1.10배 이내인지 표시한다. 원래 순환 배치(`rr`)는 128행 중 84행이 이 기준을 넘었고 비교용으로 남겼다. 다른 방법은 모두 통과했다. `cut`은 그룹 사이의 총 전송량을 줄이는 공유망 전용 비교 방법이다.
+`feasible`은 탐색 데이터에서 가장 바쁜 rank의 구간별 선택 수 p95가 부하 분산 기준(`load`)의 1.10배 이내인지 표시한다. 원래 순환 배치(`rr`)는 128행 중 76행이 이 기준을 넘었다. 이 배치는 비교용으로 남기고, 위반 레이어를 Load로 대체한 결과도 따로 제공한다.
 
 ## 모델부터 다시 실행하기
 
-이 단계에만 체크포인트와 PyTorch가 필요하다. CPU 수집에는 `torch==2.8.0+cpu`를 썼고 [최대 프로세스 메모리](data/collector.json)는 약 19.4 GiB였다. `model.sh`가 고정 버전의 가중치와 설정 약 13.8 GB를 `.work/model/`에 내려받고 [SHA-256](data/model.sha256)을 검사한다. 아래 명령은 새 폴더(`$run`)에 파일을 만들어 기존 `data/`와 `results/`를 보존한다.
-
-```bash
-source scripts/env.sh
-uv pip install --python .venv/bin/python --no-deps 'torch==2.8.0+cpu' --index-url https://download.pytorch.org/whl/cpu
-bash scripts/model.sh
-run=$(mktemp -d "$PWD/.work/collect-XXXXXX")
-mkdir -p "$run/data" "$run/.work"
-cp -R moe scripts "$run/"
-cp data/prompts.jsonl "$run/data/"
-ln -s "$PWD/.work/model" "$run/.work/model"
-(
-  set -e
-  cd "$run"
-  python -m moe.collect --count 8 --steps 2 --batch 8 --out data/pilot
-  python -m moe.collect --count 512 --steps 64 --batch 512 --threads 12 --out data
-  python scripts/verify_routes.py
-  for stage in fit evaluate controls robust; do python -m "moe.$stage"; done
-  python scripts/audit.py
-)
-```
-
-`verify_routes.py`는 CPU에서 모델 내부의 실제 top-8 반환값을 처음 두 단계에 한해 대조한다. [검증 기록](results/route_check.json)에서 본 수집과 같은 512건 배치의 16,384회 선택은 순서까지 모두 일치했다. 배치 크기나 장치를 바꾸면 BF16 연산 차이로 선택이 달라질 수 있다.
-
-### RTX 5090에서 다시 수집하기
-
-현재 저장한 결과와 PDF는 CPU 기준선이다. 다음 명령은 별도 CUDA 환경과 새 실행 폴더를 사용한다. GPU에 접근할 수 없으면 기존 자료를 그대로 두고 중단한다.
+GPU 실험은 BF16을 지원하는 RTX 5090 한 장에서 수행한다. 고정된 [가중치와 설정 파일](data/model.sha256) 약 13.8 GB를 확보해 SHA-256을 확인한다. 실행 명령은 새 폴더 `.work/cuda-*/`에 저장하므로 기존 데이터와 제출물은 유지된다.
 
 ```bash
 source scripts/env.sh
@@ -110,10 +84,10 @@ uv pip install --python .work/cuda-env/bin/python 'torch==2.8.0+cu128' --index-u
 BATCH=512 bash scripts/collect_gpu.sh
 ```
 
-스크립트는 BF16 행렬곱을 실행한 후 모델 파일의 해시를 검사한다. 8건 파일럿, 본 수집, 모델 내부의 top-8 대조, 장치별 경로 비교, 배치 탐색과 평가, 독립 검산, 전체 재현을 거친다. `BATCH`는 수집을 위한 최대 요청 수로, 가상 통신 배치 16·64와 독립이다. 측정값과 검증 기록을 확인한 후에만 `.work/cuda-*/` 아래에 새 보고서와 제출용 압축 파일을 생성한다.
+8개 요청의 파일럿과 512개 요청의 본 수집을 마치면 [검증 코드](scripts/verify_routes.py)가 동일한 배치에서 전 단계를 다시 생성해 모델 내부 top-8을 직접 확인한다. [본 실험 검산](results/route_check.json)에서 생성 토큰 32,768개와 선택 ID 4,194,304개가 순서까지 일치했다. GPU 수집 배치와 가상 네트워크 배치 16·64는 독립이다. 드라이버, 배치 크기와 라이브러리에 따라 선택 기록이 달라질 수 있다.
 
 ## 배포와 보고서
 
-- 제출용 보고서는 `report/ACN_MoE_Report_KO.pdf`이다. 서술은 `report/main.typ`, 계산 표와 벡터 그림 생성은 `report/build.py`에서 관리한다. 표와 그림은 저장한 자료로 생성한다. 다른 실험 결과를 사용한다면 본문의 숫자와 해석도 해당 실행에 맞게 검토해야 한다.
-- `python scripts/package.py`로 `submission/ACN_MoE_Project.zip`을 만든다. 압축을 풀고 프로젝트 루트에서 `sha256sum -c SHA256SUMS`로 무결성을 확인한다. 로컬 환경과 모델 가중치는 압축 파일에서 제외한다.
-- 원본은 [제안서와 한국어 가이드가 담긴 저장소](https://github.com/MyeongHyeonCho/Advanced-Computer-Network/tree/b76f7188fe1525dd070821954a13483ca2da660c)에서 확인할 수 있다. 보고서의 탐색 시간은 라우팅 수집 검증과 겹치지 않은 단일 코어 재실행의 CPU 시간이다.
+`report/gpu.typ.in`과 `report/`의 Python 파일이 표, 그래프와 본문을 생성한다. `python -m report.readme`로 요약을 갱신하고 `python scripts/package.py`로 `submission/ACN_MoE_Project.zip`을 만든다. 압축을 풀고 프로젝트 루트에서 `sha256sum -c SHA256SUMS`로 무결성을 확인한다. 가중치와 가상 환경은 제외했다.
+
+[제안서와 한국어 가이드 원문](https://github.com/MyeongHyeonCho/Advanced-Computer-Network/tree/b76f7188fe1525dd070821954a13483ca2da660c)

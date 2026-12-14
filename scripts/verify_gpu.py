@@ -1,7 +1,7 @@
 """Check archived CUDA collection evidence offline, before fitting placements.
 
 Only NumPy is needed. Verify the complete trace structure and the saved
-independent forward-pass comparison (two decode steps per request). These
+independent forward-pass comparison (all 64 main decode steps per request). These
 consistency checks cannot authenticate the provenance of edited archives.
 """
 
@@ -200,7 +200,7 @@ def verify(root=ROOT, require_5090=False):
         pilot_threads=pilot["threads"],
         threads=main["threads"],
         pilot_steps_per_request=2,
-        steps_per_request=2,
+        steps_per_request=main["steps"],
         pilot_requests_verified=8,
         main_requests_verified=512,
         pilot_batches_verified=1,
@@ -208,8 +208,9 @@ def verify(root=ROOT, require_5090=False):
     )
     # Different collection shapes can induce different BF16 rounding. Require
     # exact within-shape checks, never equality between different batch sizes.
-    for key, n in (("matched_pilot", 8), ("matched_main_batch_vs_main", 512)):
-        tokens, routers = n * 2, n * 2 * 16
+    for key, meta in (("matched_pilot", pilot), ("matched_main_batch_vs_main", main)):
+        tokens = meta["n_requests"] * meta["steps"]
+        routers = tokens * 16
         expect(
             routes[key],
             key,
@@ -231,9 +232,9 @@ def verify(root=ROOT, require_5090=False):
         main_trace_sha256=main["trace_sha256"],
         main_assignments=main["assignments"],
         main_batches=len(main["batches"]),
-        replay_steps_per_request=2,
+        replay_steps_per_request=main["steps"],
         pilot_router_checks=256,
-        main_router_checks=16384,
+        main_router_checks=main["assignments"] // 8,
         peak_allocated_MiB=main["peak_allocated_MiB"],
         peak_reserved_MiB=main["peak_reserved_MiB"],
     )
