@@ -1,0 +1,56 @@
+{
+  "method": "Observe returned torch.topk indices in model during greedy decode",
+  "main_batch": 512,
+  "steps_per_request": 2,
+  "prompt_sha256": "4a35be7fd2b2aec9d5e29b76c239f06ac370b6746ee939c3e2ec94cc78f9b23e",
+  "pilot_sha256": "d656e5556182ae5d990d38acd5a717d784f6522af7360cfad12a93c3f3053d19",
+  "main_sha256": "de972010e83513fa38c621f5d4b15af3d4b4b844a040fc700664e90843d05457",
+  "torch": "2.8.0+cpu",
+  "transformers": "4.55.4",
+  "threads": 12,
+  "device": "cpu",
+  "dtype": "bfloat16",
+  "attention": "sdpa",
+  "batch8_vs_pilot": {
+    "token_count": 16,
+    "token_matches": 16,
+    "router_count": 256,
+    "ordered_top8_matches": 256,
+    "unordered_top8_matches": 256,
+    "expert_id_count": 2048,
+    "expert_id_matches_at_same_position": 2048,
+    "exact": true
+  },
+  "batch8_vs_main_first8": {
+    "token_count": 16,
+    "token_matches": 16,
+    "router_count": 256,
+    "ordered_top8_matches": 242,
+    "unordered_top8_matches": 251,
+    "expert_id_count": 2048,
+    "expert_id_matches_at_same_position": 2021,
+    "exact": false
+  },
+  "batch8_contiguous_lm_head_vs_pilot": {
+    "token_count": 16,
+    "token_matches": 16,
+    "router_count": 256,
+    "ordered_top8_matches": 256,
+    "unordered_top8_matches": 256,
+    "expert_id_count": 2048,
+    "expert_id_matches_at_same_position": 2048,
+    "exact": true
+  },
+  "main_contiguous_lm_head": true,
+  "matched_main_batch_vs_main": {
+    "token_count": 1024,
+    "token_matches": 1024,
+    "router_count": 16384,
+    "ordered_top8_matches": 16384,
+    "unordered_top8_matches": 16384,
+    "expert_id_count": 131072,
+    "expert_id_matches_at_same_position": 131072,
+    "exact": true
+  },
+  "matched_shape_pass": true
+}

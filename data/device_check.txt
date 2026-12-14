@@ -1,0 +1,6 @@
+GPU requested: NVIDIA GeForce RTX 5090
+Unable to determine the device handle for GPU0: 0000:01:00.0: Unknown Error
+No devices were found
+Xid (PCI:0000:01:00): 79, GPU has fallen off the bus.
+Xid (PCI:0000:01:00): 154, GPU recovery action changed from 0x0 (None) to 0x2 (Node Reboot Required)
+cuInit(0) = 999
