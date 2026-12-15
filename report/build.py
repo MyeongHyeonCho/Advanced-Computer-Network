@@ -1,5 +1,6 @@
 """Regenerate the typeset report and its vector figures from the saved experiment."""
 
+import argparse
 import os
 from pathlib import Path
 import json
@@ -41,16 +42,20 @@ mpl.rcParams.update(
 )
 
 
-def save(fig, name):
+def asset_dir(en):
+    return D / "en" if en else D
+
+
+def save(fig, name, en=False):
+    svg = asset_dir(en) / f"fig/{name}.svg"
     fig.savefig(
-        D / f"fig/{name}.svg",
+        svg,
         format="svg",
         metadata={"Date": None},
         bbox_inches="tight",
         pad_inches=0.045,
     )
     plt.close(fig)
-    svg = D / f"fig/{name}.svg"
     svg.write_text("\n".join(line.rstrip() for line in svg.read_text().splitlines()) + "\n")
 
 
@@ -59,13 +64,15 @@ s, p, v, shift, rr = [
     for q in ("summary", "paired", "sensitivity", "shift", "rr_guarded")
 ]
 key = ["policy", "batch", "fabric"]
-labels = {
-    c: ("혼합" if c[0] == "mixed" else "분리")
-    + " · "
-    + ("균일" if c[2] == "uniform" else "공유")
-    + f" · {c[1]}"
-    for c in SCENARIOS
-}
+
+
+def scenario_label(c, en):
+    policy, batch, fabric = c
+    if en:
+        return f"{policy.title()} · {fabric.title()} · {batch}"
+    policy = "혼합" if policy == "mixed" else "분리"
+    fabric = "균일" if fabric == "uniform" else "공유"
+    return f"{policy} · {fabric} · {batch}"
 
 
 def filter_rows(df, **kwargs):
@@ -78,12 +85,14 @@ def show(x):
     return f"{x:.2f}"
 
 
-def bars():
+def bars(en=False):
     fig, axs = plt.subplots(1, 2, figsize=(7.65, 2.65), sharey=True, gridspec_kw={"wspace": 0.30})
     for ax, ref, title in zip(
         axs,
         ["ste_demand", "ste_mean"],
-        ["평균 수요 배치 대비", "단계별 비용 평균 배치 대비"],
+        ["Tail vs. Demand", "Tail vs. Trace"]
+        if en
+        else ["평균 수요 배치 대비", "단계별 비용 평균 배치 대비"],
     ):
         rows = filter_rows(p, alternative="ste_tail", reference=ref).set_index(key)
         left = min(0.0, rows.lo_pct.min(), rows.improvement_pct.min())
@@ -112,17 +121,17 @@ def bars():
                 fontsize=9.4,
                 weight="bold",
             )
-        ax.set_yticks(np.arange(8), [labels[c] for c in SCENARIOS[::-1]], color=navy)
+        ax.set_yticks(np.arange(8), [scenario_label(c, en) for c in SCENARIOS[::-1]], color=navy)
         ax.set_xlim(xlim)
         ax.set_xticks(ticks)
         ax.set_title(title + "  (%)", weight="bold", size=10.7, pad=10)
         ax.grid(axis="x", color=pale, linewidth=0.6, zorder=0)
         ax.set_axisbelow(True)
         ax.set_ylim(-0.55, 7.55)
-    save(fig, "effects")
+    save(fig, "effects", en)
 
 
-def topology_fig():
+def topology_fig(en=False):
     fig, ax = plt.subplots(figsize=(7.5, 1.63))
     ax.set_xlim(0, 10)
     ax.set_ylim(0, 2.2)
@@ -191,12 +200,28 @@ def topology_fig():
         ax.add_patch(
             FancyArrowPatch((a, y), (b, y), arrowstyle="-|>", mutation_scale=13, lw=1.95, color=red)
         )
-    ax.text(5, 1.84, "공유 업링크", ha="center", va="center", color=red, weight="bold", size=10.5)
-    ax.text(5, 0.4, "방향당 12.5 GB/s", ha="center", va="center", size=9.5)
-    save(fig, "topology")
+    ax.text(
+        5,
+        1.84,
+        "Shared uplink" if en else "공유 업링크",
+        ha="center",
+        va="center",
+        color=red,
+        weight="bold",
+        size=10.5,
+    )
+    ax.text(
+        5,
+        0.4,
+        "12.5 GB/s per direction" if en else "방향당 12.5 GB/s",
+        ha="center",
+        va="center",
+        size=9.5,
+    )
+    save(fig, "topology", en)
 
 
-def layer_chart():
+def layer_chart(en=False):
     delta, _ = layer_effects(D.parent)
     bottom, top = min(0.0, delta.min()), max(0.0, delta.max())
     span = max(top - bottom, 2.0)
@@ -220,15 +245,17 @@ def layer_chart():
     ax.yaxis.set_major_locator(mpl.ticker.MaxNLocator(nbins=6))
     ax.set_xticks(range(16), [f"L{i}" for i in range(16)])
     ax.set_xlim(-0.62, 15.62)
-    ax.set_ylabel("p95 감소율 (%)")
-    save(fig, "layers")
+    ax.set_ylabel("p95 reduction (%)" if en else "p95 감소율 (%)")
+    save(fig, "layers", en)
 
 
-def case():
+def case(en=False):
     example = select_case(D.parent)
     scale = max(10, 10 * np.ceil(max(example.demand.matrix.max(), example.tail.matrix.max()) / 10))
     fig, axes = plt.subplots(1, 2, figsize=(7.1, 2.25), gridspec_kw={"wspace": 0.6})
-    for ax, point, label in zip(axes, [example.demand, example.tail], ["평균 수요", "Tail"]):
+    for ax, point, label in zip(
+        axes, [example.demand, example.tail], ["Demand" if en else "평균 수요", "Tail"]
+    ):
         M = point.matrix
         # Keep both transfer matrices as vector cells, including at print resolution.
         edges = np.arange(5) - 0.5
@@ -265,18 +292,22 @@ def case():
             )
         ax.set_yticks(range(4), [f"R{i}" for i in range(4)])
         ax.set_xticks(range(4), [f"R{i}" for i in range(4)])
-        ax.set_ylabel("출발")
-        ax.set_xlabel("도착")
+        ax.set_ylabel("Source rank" if en else "출발")
+        ax.set_xlabel("Destination rank" if en else "도착")
         ax.set_title(f"{label}    {point.time:.2f} μs", fontsize=10.4, weight="bold", pad=7)
         ax.set_aspect(0.68)
-    save(fig, "case")
+    save(fig, "case", en)
 
 
-def links():
+def links(en=False):
     fig, axes = plt.subplots(1, 2, figsize=(7.45, 2.35), gridspec_kw={"wspace": 0.31})
     h = filter_rows(v, policy="pinned", test_policy="pinned", batch=64, startup=2)
     for ax, ylabel, name in zip(
-        axes, ["통신 p95 평균 (μs)", "업링크 단독 병목 비율 (%)"], ["p95_us", "up_strict_pct"]
+        axes,
+        ["Mean layer p95 (μs)", "Uplink-only bottleneck (%)"]
+        if en
+        else ["통신 p95 평균 (μs)", "업링크 단독 병목 비율 (%)"],
+        ["p95_us", "up_strict_pct"],
     ):
         for m, label, c, marker in [
             ("load", "Load", grey, "s"),
@@ -298,20 +329,20 @@ def links():
         ax.set_title(ylabel, pad=8, size=10, weight="bold")
         ax.grid(axis="y", color=pale, lw=0.7)
         ax.set_xticks(range(4), ["6.25", "12.5", "25", "50"])
-        ax.set_xlabel("업링크 대역폭 (GB/s)")
+        ax.set_xlabel("Uplink bandwidth (GB/s)" if en else "업링크 대역폭 (GB/s)")
         ax.set_ylim((-4, 108) if name == "up_strict_pct" else (0, 1.15 * h.p95_us.max()))
     axes[0].legend(ncol=1, loc="upper right", frameon=False, fontsize=8.5)
-    save(fig, "links")
+    save(fig, "links", en)
 
 
-def reversal():
+def reversal(en=False):
     h = shift[shift.batch == 64]
     fig, ax = plt.subplots(figsize=(7.4, 2.57))
     for j, (m, label, color) in enumerate(
         [
             ("load", "Load", grey),
-            ("ste_tail", "원래 배정 Tail", blue),
-            ("symmetric", "두 배정 Tail", teal),
+            ("ste_tail", "Pinned-only Tail" if en else "원래 배정 Tail", blue),
+            ("symmetric", "Dual-policy Tail" if en else "두 배정 Tail", teal),
         ]
     ):
         y = h[h.method == m].set_index("test_policy").loc[["pinned", "mixed", "reverse"], "p95_us"]
@@ -328,16 +359,19 @@ def reversal():
                 weight="bold",
                 size=8.6,
             )
-    ax.set_xticks(range(3), ["원래 분리", "혼합으로 전환", "그룹 반전"])
+    ax.set_xticks(
+        range(3),
+        ["Pinned", "Mixed", "Reversed"] if en else ["원래 분리", "혼합으로 전환", "그룹 반전"],
+    )
     ax.set_ylim(0, 1.18 * h.p95_us.max())
     ax.grid(axis="y", color=pale, lw=0.65)
     ax.set_axisbelow(True)
-    ax.set_ylabel("통신 p95 평균 (μs)")
+    ax.set_ylabel("Mean layer p95 (μs)" if en else "통신 p95 평균 (μs)")
     ax.legend(loc="upper center", bbox_to_anchor=(0.5, 1.20), frameon=False, ncol=3)
-    save(fig, "shift")
+    save(fig, "shift", en)
 
 
-def tables():
+def tables(en=False):
     d = {}
 
     def add(name, row):
@@ -349,7 +383,7 @@ def tables():
         x = a.loc["ste_tail"]
         add(
             "main",
-            [labels[c]]
+            [scenario_label(c, en)]
             + [
                 show(a.loc[m, "p95_us"])
                 for m in ["rr", "load", "ste_demand", "ste_mean", "ste_tail"]
@@ -359,7 +393,7 @@ def tables():
         add(
             "aux",
             [
-                labels[c],
+                scenario_label(c, en),
                 str(int(x.seed)),
                 show(x.mean_us),
                 show(x.p50_us),
@@ -372,7 +406,7 @@ def tables():
         q = rr.set_index(key).loc[c]
         add(
             "swap",
-            [labels[c], show(q.p95_us)]
+            [scenario_label(c, en), show(q.p95_us)]
             + [
                 show(a.loc[m, "p95_us"])
                 for m in ["swap_demand", "swap_mean", "swap_tail", "ste_tail"]
@@ -403,18 +437,30 @@ def tables():
                 )
             ],
         )
-    (D / "tables.json").write_text(json.dumps(d, ensure_ascii=False, indent=1) + "\n")
+    (asset_dir(en) / "tables.json").write_text(json.dumps(d, ensure_ascii=False, indent=1) + "\n")
 
 
-def compile_pdf():
-    if json.loads((D.parent / "data/collector.json").read_text())["device"] == "cuda":
+def compile_pdf(en=False):
+    if not en and json.loads((D.parent / "data/collector.json").read_text())["device"] == "cuda":
         from report.gpu import render
 
         (D / "main.typ").write_text(render(D.parent))
-    typst.compile(str(D / "main.typ"), output=str(D / "ACN_MoE_Report_KO.pdf"), root=str(D))
+    source = asset_dir(en)
+    output = D / ("ACN_MoE_Report_EN.pdf" if en else "ACN_MoE_Report_KO.pdf")
+    typst.compile(str(source / "main.typ"), output=str(output), root=str(source))
+
+
+def assets(en=False):
+    (asset_dir(en) / "fig").mkdir(parents=True, exist_ok=True)
+    for step in (bars, topology_fig, layer_chart, case, links, reversal, tables):
+        step(en=en)
 
 
 if __name__ == "__main__":
-    (D / "fig").mkdir(exist_ok=True)
-    for step in (bars, topology_fig, layer_chart, case, links, reversal, tables, compile_pdf):
-        step()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--english", action="store_true", help="Build the translated RTX 5090 report in English."
+    )
+    args = parser.parse_args()
+    assets(en=args.english)
+    compile_pdf(en=args.english)
